@@ -1,52 +1,137 @@
 # tut-search
 
-Rust CLI for searching plain text, CSV/TSV tables, DOCX Word documents, and XLSX/XLS spreadsheets.
+Консольная утилита на Rust для поиска текста в обычных файлах, документах Word и таблицах.
 
-## Features
+## Возможности
 
-- Searches every non-empty cell by default in table and document formats.
-- Prints coordinates for table/document matches, for example `B7`.
-- Supports case-insensitive search by default and `:c` to toggle case sensitivity.
-- Preserves paginated results with `:n`/`:next`, `:n N`, and `:n all`.
-- Supports `<query> :s N`, `<query> :s all`, and the standalone `:s` command.
-- CSV and TSV are parsed as records, including quoted CSV fields.
-- XLSX/XLS uses the first worksheet.
+- Обычный текст: `.txt`, `.log`, `.json`, `.xml`, `.md` и другие текстовые файлы.
+- Word: `.docx` с поиском в абзацах и таблицах.
+- Таблицы: `.csv`, `.tsv`, `.xlsx`, `.xls`.
+- Поиск без учета регистра по умолчанию.
+- Координаты совпадений в таблицах: `B7`, `Лист1!C4` или координата строки для DOCX.
+- Поиск по всей таблице или только в выбранных строках и столбцах.
+- Пагинация результатов с помощью `:n` и `:next`.
+- Поддержка русского языка и Unicode.
 
-## Usage
+Файл `.doc` старого бинарного формата не поддерживается напрямую. Сохраните его в формате `.docx` или преобразуйте в `.txt`.
 
-```bash
-tut-search <path-to-file> [search-query]
-tut-search --help
-tut-search -h
+## Установка
+
+Требуется Rust и Cargo: <https://rustup.rs/>
+
+Клонирование и сборка:
+
+```powershell
+git clone https://github.com/suneevet/tut-search.git
+cd tut-search
+cargo build --release
 ```
 
-Supported extensions are `.csv`, `.tsv`, `.docx`, `.xlsx`, and `.xls`. Files with other extensions are read as UTF-8-compatible plain text.
+Готовый файл Windows находится в `target\release\tut-search.exe`.
 
-## Interactive commands
+## Запуск
 
-- `<text>`: search the whole document, using the current page size.
-- `<text> :s N` or `<text> :s all`: override the first result page size.
-- `:n` or `:next`: show the next page.
-- `:n N` or `:n all`: show N or all remaining results.
-- `:s N` or `:s all`: change the default page size.
-- `:range A1:C10` or `:r A1:C10`: search a rectangular table range.
-- `:range all`: restore the whole-table search range.
-- `:rows 2-8`: restrict the row range while preserving the column range.
-- `:cols B:D`: restrict the column range while preserving the row range.
-- `:p [N|all]`: preview loaded cells/lines.
-- `:c` or `:case`: toggle case sensitivity.
-- `:i` or `:info`: print file statistics.
-- `:o <path>`: open another file.
-- `:h` or `:help`: show command help.
-- `:q` or `:exit`: quit.
+```powershell
+tutSearch <путь_к_файлу> [текст_для_поиска]
+```
 
-For plain text, each line is treated as column `A`, so matches are printed as `A<line>`. DOCX paragraphs and table cells are represented as searchable cells.
+Примеры:
 
-## Build and test
+```powershell
+tutSearch ~/Documents/jopa/ya_pi.txt "ааа"
+tutSearch таблица.xlsx "Москва"
+tutSearch документ.docx "договор"
+tutSearch данные.csv "Иван"
+```
 
-```bash
+Путь с `~` автоматически раскрывается в домашнюю папку пользователя.
+
+## Справка
+
+```powershell
+tutSearch --help
+tutSearch -h
+```
+
+## Команды внутри программы
+
+### Поиск и страницы результатов
+
+```text
+<текст>
+<текст> :s 10
+<текст> :s all
+:n
+:next
+:n 3
+:next all
+```
+
+- `<текст>` ищет по текущему документу.
+- `:s 10` задает размер первой порции результатов.
+- `:s all` сразу показывает все результаты.
+- `:n` и `:next` показывают следующую порцию размером с предыдущую.
+- `:n 3` показывает следующие 3 результата и запоминает размер порции `3`.
+- `:n all` показывает все оставшиеся результаты.
+- После окончания результатов программа сообщает: `больше результатов нет`.
+
+### Диапазоны таблиц
+
+По умолчанию сканируются все заполненные ячейки. Ограничение поиска:
+
+```text
+:range A1:C10
+:r A1:C10
+:range all
+:rows 2-8
+:cols B:D
+```
+
+- `:range A1:C10` ищет только в прямоугольном диапазоне.
+- `:range all` возвращает поиск по всей таблице.
+- `:rows 2-8` ограничивает строки с 2 по 8.
+- `:cols B:D` ограничивает столбцы от `B` до `D`.
+
+После изменения диапазона выполните новый поисковый запрос.
+
+### Остальные команды
+
+```text
+:s 20          изменить размер порции по умолчанию
+:s all         убрать ограничение размера порции
+:c             переключить учет регистра
+:p 20          показать первые 20 строк или ячеек
+:p all         показать все строки или ячейки
+:i             показать информацию о файле
+:o <путь>      открыть другой файл
+:h             показать справку
+:q             выйти
+```
+
+## Координаты
+
+Для таблицы совпадение содержит адрес ячейки:
+
+```text
+B2 | Москва
+C7 | найденный текст
+```
+
+Для обычного текста каждая строка считается столбцом `A`:
+
+```text
+A12 | найденный текст
+```
+
+## Разработка
+
+```powershell
 cargo test
 cargo build --release
 ```
 
-The release executable is written to `target/release/tut-search.exe` on Windows.
+Проект использует библиотеки `calamine` для Excel, `csv` для CSV/TSV, `quick-xml` и `zip` для DOCX.
+
+## Лицензия
+
+MIT OR Apache-2.0
