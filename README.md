@@ -1,68 +1,52 @@
-# tut-search 🔍
+# tut-search
 
-> Быстрая и удобная консольная утилита на Rust для открытия `.txt` файлов и интерактивного поиска текста с цветной подсветкой совпадений и номерами строк.
+Rust CLI for searching plain text, CSV/TSV tables, DOCX Word documents, and XLSX/XLS spreadsheets.
 
-## 🚀 Возможности
+## Features
 
-- ⚡ **Высокая производительность:** без проблем открывает и мгновенно ищет по огромным файлам (проверено на файлах до ~2 ГБ).
-- 🎨 **Цветная подсветка (ANSI):** подсвечивает найденные фрагменты и номера строк.
-- 🎛 **Гибкий лимит фрагментов:** команды `<текст> :s <число>` или `<текст> :s all` для показа точного количества совпадений.
-- 🔠 **Умный регистр:** поиск без учета регистра по умолчанию (с поддержкой Unicode / русского языка) + режим с учетом регистра (`:c`).
-- 🧭 **Интерактивный режим:** поиск нескольких запросов подряд, просмотр содержимого файла, статистика.
-- 📦 **0 внешних зависимостей:** написан исключительно на стандартной библиотеке Rust (`std`).
+- Searches every non-empty cell by default in table and document formats.
+- Prints coordinates for table/document matches, for example `B7`.
+- Supports case-insensitive search by default and `:c` to toggle case sensitivity.
+- Preserves paginated results with `:n`/`:next`, `:n N`, and `:n all`.
+- Supports `<query> :s N`, `<query> :s all`, and the standalone `:s` command.
+- CSV and TSV are parsed as records, including quoted CSV fields.
+- XLSX/XLS uses the first worksheet.
 
----
-
-## 🕹 Использование
+## Usage
 
 ```bash
-tutSearch <путь_к_файлу.txt> [поисковый_запрос]
+tut-search <path-to-file> [search-query]
+tut-search --help
+tut-search -h
 ```
 
-### Флаги справки:
-* `tutSearch --help` или `tutSearch -h` — полная справка по аргументам и командам
-* `tutSearch --version` или `tutSearch -v` — версия программы
+Supported extensions are `.csv`, `.tsv`, `.docx`, `.xlsx`, and `.xls`. Files with other extensions are read as UTF-8-compatible plain text.
 
-### Примеры запуска:
-```bash
-# Открыть файл в интерактивном режиме
-tutSearch ~/Documents/notes.txt
+## Interactive commands
 
-# Сразу выполнить поиск
-tutSearch ~/Documents/jopa/ya_pi.txt "ааа"
+- `<text>`: search the whole document, using the current page size.
+- `<text> :s N` or `<text> :s all`: override the first result page size.
+- `:n` or `:next`: show the next page.
+- `:n N` or `:n all`: show N or all remaining results.
+- `:s N` or `:s all`: change the default page size.
+- `:range A1:C10` or `:r A1:C10`: search a rectangular table range.
+- `:range all`: restore the whole-table search range.
+- `:rows 2-8`: restrict the row range while preserving the column range.
+- `:cols B:D`: restrict the column range while preserving the row range.
+- `:p [N|all]`: preview loaded cells/lines.
+- `:c` or `:case`: toggle case sensitivity.
+- `:i` or `:info`: print file statistics.
+- `:o <path>`: open another file.
+- `:h` or `:help`: show command help.
+- `:q` or `:exit`: quit.
 
-# Поиск с указанием лимита показа совпадений
-tutSearch ~/Documents/jopa/ya_pi.txt "ааа :s 15"
+For plain text, each line is treated as column `A`, so matches are printed as `A<line>`. DOCX paragraphs and table cells are represented as searchable cells.
 
-# Поиск с показом ВСЕХ совпадений
-tutSearch ~/Documents/jopa/ya_pi.txt "ааа :s all"
-```
-
----
-
-## 💻 Команды внутри программы
-
-* `<текст>` — поиск по файлу с лимитом по умолчанию (8 фрагментов на строку)
-* `<текст> :s <число>` — поиск с лимитом N фрагментов (например `привет :s 20`)
-* `<текст> :s all` — поиск с показом ВСЕХ совпадений
-* `:s <число|all>` — изменить глобальный лимит фрагментов по умолчанию
-* `:c` — переключить учет регистра (ВКЛ / ВЫКЛ)
-* `:p [число|all]` — просмотр содержимого строк файла (например `:p 50` или `:p all`)
-* `:i` — информация и статистика по текущему файлу
-* `:o <путь>` — открыть другой файл не выходя из программы
-* `:h` или `:help` — справка по командам
-* `:q` или `:exit` — выход из программы
-
----
-
-## 📥 Сборка из исходников
+## Build and test
 
 ```bash
+cargo test
 cargo build --release
 ```
 
----
-
-## 📄 Лицензия
-
-MIT / Apache 2.0
+The release executable is written to `target/release/tut-search.exe` on Windows.
