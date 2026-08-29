@@ -1,0 +1,10 @@
+[package]
+name = "tut-search"
+version = "0.1.0"
+edition = "2021"
+authors = ["User"]
+description = "Быстрая CLI-утилита на Rust для открытия текстовых файлов и поиска текста в них"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
