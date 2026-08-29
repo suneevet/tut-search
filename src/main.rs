@@ -14,6 +14,9 @@ const COLOR_RED: &str = "\x1b[31m";
 const COLOR_HIGHLIGHT: &str = "\x1b[1;30;43m"; // Черный текст на желтом фоне
 const COLOR_LINE_NUM: &str = "\x1b[1;34m";    // Синий жирный для номеров строк
 
+const VERSION: &str = "0.1.0";
+const DEFAULT_SNIPPET_LIMIT: usize = 8;
+
 /// Включаем поддержку ANSI escape-кодов для Windows
 #[cfg(windows)]
 fn enable_ansi_support() {
@@ -299,20 +302,19 @@ fn highlight_matches(line: &str, matches: &[(usize, usize)]) -> String {
 }
 
 /// Форматирование строки с совпадениями (с ограничением длины для очень длинных строк)
-fn format_line_matches(line: &str, matches: &[(usize, usize)]) -> String {
+fn format_line_matches(line: &str, matches: &[(usize, usize)], snippet_limit: Option<usize>) -> String {
     if matches.is_empty() {
         return line.to_string();
     }
 
-    if line.len() <= 250 {
+    if line.len() <= 250 && snippet_limit.is_none() {
         return highlight_matches(line, matches);
     }
 
-    // Для сверхдлинных строк показываем аккуратные фрагменты контекста
-    let mut result = String::new();
-    let max_snippets = 8;
+    let max_snippets = snippet_limit.unwrap_or(matches.len());
     let context_bytes = 40;
 
+    let mut result = String::new();
     for (i, &(start, end)) in matches.iter().take(max_snippets).enumerate() {
         if i > 0 {
             result.push_str("\n         ");
@@ -355,7 +357,12 @@ fn format_line_matches(line: &str, matches: &[(usize, usize)]) -> String {
 }
 
 /// Выполнение поиска по документу
-fn perform_search(doc: &TextDocument, query: &str, case_sensitive: bool) {
+fn perform_search(
+    doc: &TextDocument,
+    query: &str,
+    case_sensitive: bool,
+    snippet_limit: Option<usize>,
+) {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         println!("{}Запрос для поиска не может быть пустым.{}", COLOR_RED, COLOR_RESET);
@@ -371,10 +378,15 @@ fn perform_search(doc: &TextDocument, query: &str, case_sensitive: bool) {
         if !line_matches.is_empty() {
             total_matches += line_matches.len();
             matched_lines_count += 1;
-            let formatted = format_line_matches(line, &line_matches);
+            let formatted = format_line_matches(line, &line_matches, snippet_limit);
             search_results.push((line_idx + 1, formatted, line_matches.len()));
         }
     }
+
+    let limit_info = match snippet_limit {
+        Some(n) => format!(", лимит фрагментов: {}", n),
+        None => ", лимит фрагментов: все".to_string(),
+    };
 
     println!();
     println!("{}", "-".repeat(65));
@@ -388,7 +400,7 @@ fn perform_search(doc: &TextDocument, query: &str, case_sensitive: bool) {
         );
     } else {
         println!(
-            "{}{}🔍 Результаты поиска:{} найдено {}{}{} совпадений в {}{}{} строках (регистр: {})",
+            "{}{}🔍 Результаты поиска:{} найдено {}{}{} совпадений в {}{}{} строках (регистр: {}{})",
             COLOR_BOLD,
             COLOR_GREEN,
             COLOR_RESET,
@@ -398,7 +410,8 @@ fn perform_search(doc: &TextDocument, query: &str, case_sensitive: bool) {
             COLOR_BOLD,
             matched_lines_count,
             COLOR_RESET,
-            if case_sensitive { "с учетом" } else { "без учета" }
+            if case_sensitive { "с учетом" } else { "без учета" },
+            limit_info
         );
         println!("{}", "-".repeat(65));
 
@@ -418,15 +431,80 @@ fn perform_search(doc: &TextDocument, query: &str, case_sensitive: bool) {
     println!();
 }
 
-fn print_help() {
+/// Разбор поискового запроса с возможным модификатором :s <число|all>
+fn parse_query_and_limit(
+    input: &str,
+    default_limit: Option<usize>,
+) -> (String, Option<usize>) {
+    let trimmed = input.trim();
+
+    if let Some(pos) = trimmed.rfind(":s ") {
+        let before = trimmed[..pos].trim();
+        let spec = trimmed[pos + 3..].trim();
+
+        if spec.eq_ignore_ascii_case("all") {
+            return (before.to_string(), None);
+        } else if let Ok(n) = spec.parse::<usize>() {
+            return (before.to_string(), Some(n));
+        }
+    }
+
+    (trimmed.to_string(), default_limit)
+}
+
+fn print_cli_help() {
+    println!(
+        "{}{}tut-search v{}{}\nБыстрая CLI-утилита для открытия .txt файлов и поиска текста\n",
+        COLOR_BOLD, COLOR_CYAN, VERSION, COLOR_RESET
+    );
+    println!("{}{}ИСПОЛЬЗОВАНИЕ:{}", COLOR_BOLD, COLOR_YELLOW, COLOR_RESET);
+    println!("    tutSearch <путь_к_файлу.txt> [поисковый_запрос] [параметры]");
+    println!("    tut-search <путь_к_файлу.txt> [поисковый_запрос] [параметры]\n");
+
+    println!("{}{}АРГУМЕНТЫ:{}", COLOR_BOLD, COLOR_YELLOW, COLOR_RESET);
+    println!("    {}<путь_к_файлу.txt>{}   Путь к текстовому файлу (поддерживается путь с ~)", COLOR_GREEN, COLOR_RESET);
+    println!("    {}[поисковый_запрос]{}   (Опционально) Текст для мгновенного поиска\n", COLOR_GREEN, COLOR_RESET);
+
+    println!("{}{}ФЛАГИ:{}", COLOR_BOLD, COLOR_YELLOW, COLOR_RESET);
+    println!("    {}-h, --help{}           Показать эту справку и выйти", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}-v, --version{}        Показать версию программы\n", COLOR_YELLOW, COLOR_RESET);
+
+    println!("{}{}КОМАНДЫ В ИНТЕРАКТИВНОМ РЕЖИМЕ:{}", COLOR_BOLD, COLOR_YELLOW, COLOR_RESET);
+    println!("    {}<текст>{}              Поиск текста (с лимитом по умолчанию)", COLOR_CYAN, COLOR_RESET);
+    println!("    {}<текст> :s <число>{}   Поиск текста с ограничением фрагментов (напр. 'текст :s 15')", COLOR_CYAN, COLOR_RESET);
+    println!("    {}<текст> :s all{}       Поиск текста с показом ВСЕХ найденных совпадений", COLOR_CYAN, COLOR_RESET);
+    println!("    {}:s <число|all>{}       Установить глобальный лимит фрагментов (напр. ':s 20' или ':s all')", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:c, :case{}            Переключить учет регистра (ВКЛ / ВЫКЛ)", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:p [число|all]{}       Просмотр содержимого строк файла (напр. ':p 50' или ':p all')", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:i, :info{}            Информация и статистика по текущему файлу", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:o <путь>{}            Открыть другой файл", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:h, :help, ?{}         Показать справку по командам", COLOR_YELLOW, COLOR_RESET);
+    println!("    {}:q, :exit{}            Выход из программы\n", COLOR_YELLOW, COLOR_RESET);
+
+    println!("{}{}ПРИМЕРЫ:{}", COLOR_BOLD, COLOR_YELLOW, COLOR_RESET);
+    println!("    tutSearch ~/Documents/jopa/ya_pi.txt");
+    println!("    tutSearch ~/Documents/jopa/ya_pi.txt \"ааа\"");
+    println!("    tutSearch ~/Documents/jopa/ya_pi.txt \"ааа :s 20\"");
+    println!("    tutSearch ~/Documents/jopa/ya_pi.txt \"ааа :s all\"");
+}
+
+fn print_help(current_limit: Option<usize>) {
+    let limit_str = match current_limit {
+        Some(n) => format!("{}", n),
+        None => "все (без лимита)".to_string(),
+    };
+
     println!("\n{}{}[ Доступные команды ]{}", COLOR_BOLD, COLOR_CYAN, COLOR_RESET);
-    println!("  {}:q{} или {}:exit{}    — выход из программы", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
-    println!("  {}:p{} [число|all] — просмотр содержимого файла (например: :p 50 или :p all)", COLOR_YELLOW, COLOR_RESET);
-    println!("  {}:c{}             — переключить учет регистра (ВКЛ / ВЫКЛ)", COLOR_YELLOW, COLOR_RESET);
-    println!("  {}:i{} или {}:info{} — информация и статистика по текущему файлу", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
-    println!("  {}:o <путь>{}      — открыть другой файл", COLOR_YELLOW, COLOR_RESET);
-    println!("  {}:h{} или {}:help{} — показать эту справку", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
-    println!("  {}<любой текст>{}  — поиск текста в файле", COLOR_GREEN, COLOR_RESET);
+    println!("  {}:q{} или {}:exit{}          — выход из программы", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
+    println!("  {}:p{} [число|all]       — просмотр строк файла (например: :p 50 или :p all)", COLOR_YELLOW, COLOR_RESET);
+    println!("  {}:s{} <число|all>       — изменить лимит фрагментов по умолчанию (сейчас: {})", COLOR_YELLOW, COLOR_RESET, limit_str);
+    println!("  {}:c{}                   — переключить учет регистра (ВКЛ / ВЫКЛ)", COLOR_YELLOW, COLOR_RESET);
+    println!("  {}:i{} или {}:info{}       — информация и статистика по текущему файлу", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
+    println!("  {}:o <путь>{}            — открыть другой файл", COLOR_YELLOW, COLOR_RESET);
+    println!("  {}:h{} или {}:help{}       — показать эту справку", COLOR_YELLOW, COLOR_RESET, COLOR_YELLOW, COLOR_RESET);
+    println!("  {}<текст>{}                — поиск с лимитом по умолчанию", COLOR_GREEN, COLOR_RESET);
+    println!("  {}<текст> :s <число>{}     — поиск с указанием количества фрагментов (напр. 'привет :s 10')", COLOR_GREEN, COLOR_RESET);
+    println!("  {}<текст> :s all{}         — поиск с показом ВСЕХ совпадений", COLOR_GREEN, COLOR_RESET);
     println!();
 }
 
@@ -443,12 +521,13 @@ fn print_banner() {
 "#
     );
     println!("   Инструмент для открытия и поиска текста в .txt файлах");
-    println!("   Версия 0.1.0 (Rust){}\n", COLOR_RESET);
+    println!("   Версия {} (Rust){}\n", VERSION, COLOR_RESET);
 }
 
 fn interactive_loop(mut doc: TextDocument, mut case_sensitive: bool) {
     let stdin = io::stdin();
     let mut reader = stdin.lock();
+    let mut default_limit: Option<usize> = Some(DEFAULT_SNIPPET_LIMIT);
 
     println!(
         "{}Введите поисковый запрос или команду ({}:h{} для помощи):{}",
@@ -462,12 +541,18 @@ fn interactive_loop(mut doc: TextDocument, mut case_sensitive: bool) {
             format!("{}[Регистр: Выкл]{}", COLOR_DIM, COLOR_RESET)
         };
 
+        let limit_status = match default_limit {
+            Some(n) => format!("{}[Лимит: {}]{}", COLOR_CYAN, n, COLOR_RESET),
+            None => format!("{}[Лимит: все]{}", COLOR_DIM, COLOR_RESET),
+        };
+
         print!(
-            "{}{}{} {} > ",
+            "{}{}{} {} {} > ",
             COLOR_BOLD,
             COLOR_CYAN,
             doc.path.file_name().unwrap_or_default().to_string_lossy(),
-            case_status
+            case_status,
+            limit_status
         );
         let _ = io::stdout().flush();
 
@@ -493,7 +578,7 @@ fn interactive_loop(mut doc: TextDocument, mut case_sensitive: bool) {
             || trimmed.eq_ignore_ascii_case(":help")
             || trimmed == "?"
         {
-            print_help();
+            print_help(default_limit);
         } else if trimmed.eq_ignore_ascii_case(":i") || trimmed.eq_ignore_ascii_case(":info") {
             doc.print_info();
         } else if trimmed.eq_ignore_ascii_case(":c") || trimmed.eq_ignore_ascii_case(":case") {
@@ -508,6 +593,17 @@ fn interactive_loop(mut doc: TextDocument, mut case_sensitive: bool) {
                 },
                 COLOR_RESET
             );
+        } else if trimmed.starts_with(":s ") {
+            let spec = trimmed[3..].trim();
+            if spec.eq_ignore_ascii_case("all") {
+                default_limit = None;
+                println!("{}Лимит фрагментов по умолчанию: {}ВСЕ (без ограничения){}", COLOR_BOLD, COLOR_GREEN, COLOR_RESET);
+            } else if let Ok(n) = spec.parse::<usize>() {
+                default_limit = Some(n);
+                println!("{}Лимит фрагментов по умолчанию установлен: {}{}{}", COLOR_BOLD, COLOR_GREEN, n, COLOR_RESET);
+            } else {
+                println!("{}Использование: :s <число> или :s all{}", COLOR_YELLOW, COLOR_RESET);
+            }
         } else if trimmed.starts_with(":p") || trimmed.starts_with(":view") || trimmed.starts_with(":print") {
             let parts: Vec<&str> = trimmed.split_whitespace().collect();
             if parts.len() > 1 && parts[1].eq_ignore_ascii_case("all") {
@@ -537,16 +633,30 @@ fn interactive_loop(mut doc: TextDocument, mut case_sensitive: bool) {
                 }
             }
         } else {
-            perform_search(&doc, trimmed, case_sensitive);
+            let (query, limit) = parse_query_and_limit(trimmed, default_limit);
+            perform_search(&doc, &query, case_sensitive, limit);
         }
     }
 }
 
 fn main() {
     enable_ansi_support();
-    print_banner();
 
     let args: Vec<String> = env::args().collect();
+
+    // Проверка аргументов --help / -h / --version / -v
+    for arg in args.iter().skip(1) {
+        if arg == "-h" || arg == "--help" || arg == "help" {
+            print_cli_help();
+            return;
+        }
+        if arg == "-v" || arg == "--version" {
+            println!("tut-search v{}", VERSION);
+            return;
+        }
+    }
+
+    print_banner();
 
     let (file_path, initial_query) = if args.len() >= 2 {
         let query = if args.len() >= 3 {
@@ -556,7 +666,8 @@ fn main() {
         };
         (args[1].clone(), query)
     } else {
-        println!("{}{}Использование:{} tut-search <путь_к_файлу.txt> [поисковый_запрос]\n", COLOR_BOLD, COLOR_CYAN, COLOR_RESET);
+        println!("{}{}Использование:{} tutSearch <путь_к_файлу.txt> [поисковый_запрос]\n", COLOR_BOLD, COLOR_CYAN, COLOR_RESET);
+        println!("Для подробной справки запустите: {}tutSearch --help{}\n", COLOR_YELLOW, COLOR_RESET);
         print!("Введите путь к .txt файлу: ");
         let _ = io::stdout().flush();
 
@@ -581,12 +692,13 @@ fn main() {
     let case_sensitive = false;
 
     // Если поисковый запрос был передан в аргументах командной строки
-    if let Some(query) = initial_query {
+    if let Some(query_str) = initial_query {
+        let (query, limit) = parse_query_and_limit(&query_str, Some(DEFAULT_SNIPPET_LIMIT));
         println!(
             "{}Выполняем поиск по переданному аргументу: \"{}\"...{}",
             COLOR_BOLD, query, COLOR_RESET
         );
-        perform_search(&doc, &query, case_sensitive);
+        perform_search(&doc, &query, case_sensitive, limit);
     }
 
     // Запуск интерактивного режима
